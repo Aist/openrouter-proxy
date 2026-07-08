@@ -1,0 +1,12 @@
+.git
+.claude
+config.yml
+config.yml.example
+README.md
+LICENSE
+test.py
+service_install.sh
+service_install_venv.sh
+service_uninstall.sh
+*.pyc
+__pycache__

@@ -3,7 +3,7 @@
 # Server settings
 server:
   host: "0.0.0.0"  # Default interface
-  port: 5555  # Default port
+  port: 8000  # Internal port — Caddy handles external :5555 (HTTPS)
   access_key: "your_local_access_key_here"  # Key for accessing the local proxy
   log_level: "INFO"  # Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
   http_log_level: "INFO"  # HTTP access logs level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
@@ -37,6 +37,10 @@ openrouter:
   # This option prevents repeated failures by introducing a delay before retrying.
   # global_rate_delay: 10 # in seconds
   global_rate_delay: 0
+
+# SSL / HTTPS settings (handled by Caddy reverse proxy)
+ssl:
+  domain: "your.domain.com"  # Domain for Let's Encrypt certificate
 
 # Proxy settings for outgoing requests to OpenRouter
 requestProxy:

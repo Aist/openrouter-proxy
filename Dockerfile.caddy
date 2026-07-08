@@ -1,0 +1,5 @@
+FROM caddy:2-alpine
+RUN apk add --no-cache yq
+COPY caddy-entrypoint.sh /caddy-entrypoint.sh
+RUN chmod +x /caddy-entrypoint.sh
+ENTRYPOINT ["/caddy-entrypoint.sh"]
