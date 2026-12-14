@@ -6,7 +6,7 @@ Utility functions for OpenRouter API Proxy.
 import asyncio
 import json
 import socket
-from typing import Optional, Tuple
+from typing import Mapping, Optional, Tuple
 
 from fastapi import Header, HTTPException
 
@@ -102,6 +102,53 @@ def check_google_error(data: str) -> Optional[str]:
             if data.get("error", {}).get("status", "") == "RESOURCE_EXHAUSTED":
                 return GOOGLE_LIMIT_ERROR
     return None
+
+
+def is_rate_limit_body_size_valid(data: str | bytes) -> bool:
+    """Return whether an error body is small enough to inspect safely."""
+    return 10 <= len(data) <= 4000
+
+
+def _response_header(headers: Optional[Mapping[str, str]], name: str) -> Optional[str]:
+    if not headers:
+        return None
+    for header_name, value in headers.items():
+        if header_name.lower() == name.lower():
+            return value
+    return None
+
+
+def get_rate_limit_diagnostics(
+    data: str | bytes, response_headers: Optional[Mapping[str, str]] = None
+) -> dict[str, Optional[str]]:
+    """Build a safe, concise explanation of an upstream 429 response."""
+    reason = "upstream_rate_limit"
+    message = None
+    try:
+        error = json.loads(data).get("error", {})
+    except (AttributeError, TypeError, ValueError):
+        error = {}
+
+    if isinstance(error, dict):
+        metadata = error.get("metadata", {})
+        raw = metadata.get("raw", "") if isinstance(metadata, dict) else ""
+        if isinstance(raw, str) and GLOBAL_LIMIT_PATTERN in raw:
+            reason = "model_overloaded"
+        elif check_google_error(raw):
+            reason = "provider_quota_exhausted"
+
+        error_message = error.get("message")
+        if isinstance(error_message, str):
+            message = error_message.replace("\n", " ").replace("\r", " ")[:500]
+
+    return {
+        "reason": reason,
+        "message": message,
+        "retry_after": _response_header(response_headers, "Retry-After"),
+        "rate_limit_reset": _response_header(response_headers, "X-RateLimit-Reset"),
+        "rate_limit_limit": _response_header(response_headers, "X-RateLimit-Limit"),
+        "rate_limit_remaining": _response_header(response_headers, "X-RateLimit-Remaining"),
+    }
 
 
 async def check_rate_limit(data: str or bytes) -> Tuple[bool, Optional[int]]:

@@ -5,7 +5,7 @@ API routes for OpenRouter API Proxy.
 
 import json
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Mapping, Optional
 
 import httpx
 from fastapi import APIRouter, Request, Header, HTTPException, FastAPI
@@ -14,7 +14,12 @@ from fastapi.responses import StreamingResponse, Response
 from config import config, logger
 from constants import MODELS_ENDPOINTS
 from key_manager import KeyManager, mask_key
-from utils import verify_access_key, check_rate_limit
+from utils import (
+    check_rate_limit,
+    get_rate_limit_diagnostics,
+    is_rate_limit_body_size_valid,
+    verify_access_key,
+)
 
 # Create router
 router = APIRouter()
@@ -45,9 +50,26 @@ async def get_async_client(request: Request) -> httpx.AsyncClient:
     return request.app.state.http_client
 
 
-async def check_httpx_err(body: str | bytes, api_key: Optional[str]):
-    # too big or small for error
-    if 10 > len(body) > 4000 or not api_key:
+async def check_httpx_err(
+    body: str | bytes,
+    api_key: Optional[str],
+    status_code: Optional[int] = None,
+    response_headers: Optional[Mapping[str, str]] = None,
+):
+    if status_code == 429:
+        diagnostics = get_rate_limit_diagnostics(body, response_headers)
+        logger.warning(
+            "OpenRouter 429: reason=%s, message=%s, retry_after=%s, "
+            "rate_limit_reset=%s, rate_limit_limit=%s, rate_limit_remaining=%s",
+            diagnostics["reason"],
+            diagnostics["message"],
+            diagnostics["retry_after"],
+            diagnostics["rate_limit_reset"],
+            diagnostics["rate_limit_limit"],
+            diagnostics["rate_limit_remaining"],
+        )
+
+    if not api_key or not is_rate_limit_body_size_valid(body):
         return
     has_rate_limit_error, reset_time_ms = await check_rate_limit(body)
     if has_rate_limit_error:
@@ -187,7 +209,12 @@ async def proxy_with_httpx(
             headers=headers,
         )
     except httpx.HTTPStatusError as e:
-        await check_httpx_err(e.response.content, api_key)
+        await check_httpx_err(
+            e.response.content,
+            api_key,
+            status_code=e.response.status_code,
+            response_headers=e.response.headers,
+        )
         logger.error("Request error: %s", str(e))
         raise HTTPException(e.response.status_code, str(e.response.content)) from e
     except httpx.ConnectError as e:
